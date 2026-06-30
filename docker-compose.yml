@@ -11,24 +11,27 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data # Volume для БД (не сбрасывается)
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d counter_db"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - counter-network
+    restart: on-failure # --- Задание 2: Политика перезапуска ---
 
   redis:
     image: redis:7-alpine
     container_name: counter-redis
+    command: redis-server --save "" --appendonly no # <-- "чтобы сбрасывался счетчик"
     ports:
       - "6379:6379"
     volumes:
-      - redis_data:/data
+      - redis_data:/data # --- Задание 2: Volume для кэша Redis ---
     networks:
       - counter-network
+    restart: on-failure
 
   app:
     build: .
@@ -47,9 +50,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+    volumes:
+      - .:/app
     networks:
       - counter-network
+    restart: on-failure # --- Задание 2: Политика перезапуска ---
 
+  # --- Задание 1: Сервисы для визуализации (profiles: dev) ---
   adminer:
     image: adminer:latest
     container_name: counter-adminer
@@ -78,4 +85,4 @@ volumes:
 
 networks:
   counter-network:
-    driver: bridge
+    driver: bridge # Сетевой мост (Задание 1)
