@@ -1,0 +1,81 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: counter-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: counter_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - counter-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: counter-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - counter-network
+
+  app:
+    build: .
+    container_name: counter-app
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: counter_db
+      REDIS_HOST: redis
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - counter-network
+
+  adminer:
+    image: adminer:latest
+    container_name: counter-adminer
+    ports:
+      - "8080:8080"
+    profiles:
+      - dev
+    networks:
+      - counter-network
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: counter-redis-commander
+    environment:
+      REDIS_HOSTS: local:redis:6379
+    ports:
+      - "8081:8081"
+    profiles:
+      - dev
+    networks:
+      - counter-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  counter-network:
+    driver: bridge
