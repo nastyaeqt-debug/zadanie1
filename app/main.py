@@ -1,42 +1,33 @@
-from fastapi import FastAPI, HTTPException
-from sqlalchemy import create_engine, Column, Integer, String
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from fastapi import FastAPI, HTTPException, Depends
+from sqlalchemy.orm import Session
 import redis
 import os
-import json
+from app.database import get_db
+from app.models import Counter
 
 app = FastAPI()
 
-DATABASE_URL = f"postgresql://{os.getenv('POSTGRES_USER', 'postgres')}:{os.getenv('POSTGRES_PASSWORD', 'password')}@{os.getenv('POSTGRES_HOST', 'db')}:{os.getenv('POSTGRES_PORT', '5432')}/{os.getenv('POSTGRES_DB', 'counter_db')}"
-
-engine = create_engine(DATABASE_URL)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-Base = declarative_base()
-
-class Counter(Base):
-    __tablename__ = "counters"
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, unique=True, index=True)
-    value = Column(Integer, default=0)
-
-Base.metadata.create_all(bind=engine)
-
+# Подключение к Redis
 redis_client = redis.Redis(host=os.getenv('REDIS_HOST', 'redis'), port=6379, decode_responses=True)
 
 @app.get("/")
 def read_root():
     return {"message": "Counter App is running"}
 
+# Эндпоинт для проверки здоровья (нужен для симуляции отказа)
+@app.get("/health")
+def health_check():
+    return {"status": "healthy"}
+
 @app.get("/visit/{name}")
-def visit_page(name: str):
+# и кэширует статику через Redis
+def visit_page(name: str, db: Session = Depends(get_db)):
     cache_key = f"visit:{name}"
     cached_value = redis_client.get(cache_key)
     
     if cached_value:
-        return {"name": name, "visits": int(cached_value)}
+        return {"name": name, "visits": int(cached_value), "source": "cache"}
     
-    db = SessionLocal()
     counter = db.query(Counter).filter(Counter.name == name).first()
     
     if not counter:
@@ -47,16 +38,14 @@ def visit_page(name: str):
     
     db.commit()
     db.refresh(counter)
-    db.close()
     
+    # Кэшируем результат в Redis на 60 секунд
     redis_client.setex(cache_key, 60, counter.value)
     
-    return {"name": name, "visits": counter.value}
+    return {"name": name, "visits": counter.value, "source": "database"}
 
 @app.get("/stats")
-def get_stats():
-    db = SessionLocal()
+def get_stats(db: Session = Depends(get_db)):
     counters = db.query(Counter).all()
     result = {c.name: c.value for c in counters}
-    db.close()
     return result
